@@ -191,11 +191,23 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     choose(first, false);
   }
 
-  // 방안을 바꾸면 보던 자리에서 이어서 봄 (두 영상의 길이는 거의 같음)
+  // 영상 크기: 버튼 수·줄 수가 달라져도 제목~자막 버튼이 한 화면에 들어오게 맞춤
+  function fit() {
+    var st = document.querySelector(".stage"), wrap = st.parentNode;
+    if (wrap.hidden) return;
+    var other = wrap.scrollHeight - st.offsetHeight;   // 영상 말고 나머지가 차지하는 높이
+    st.style.width = "min(100%, " + Math.max(0, Math.floor((window.innerHeight - other) * 16 / 9)) + "px)";
+  }
+  window.addEventListener("resize", fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+
+  // 영상을 바꾸면 보던 자리에서 이어서 봄 — 길이가 같은 영상끼리만(videos.json 의 group 이 같을 때), 아니면 처음부터
   function choose(i, play) {
-    var v = D.videos[i], at = cur === null ? 0 : video.currentTime, was = cur !== null && !video.paused;
+    var v = D.videos[i], same = cur !== null && !!v.group && D.videos[cur].group === v.group;
+    var at = same ? video.currentTime : 0, was = cur !== null && !video.paused;
     if (at >= v.sec - 1) at = 0;
     cur = i; $("err").textContent = ""; cap.textContent = "";
+    $("lesson").textContent = v.lesson || D.lesson;
     Array.prototype.forEach.call(picks.children, function (b, k) { b.classList.toggle("on", k === i); b.setAttribute("aria-pressed", k === i); });
     if (hls) { hls.destroy(); hls = null; }
     video.removeAttribute("src");
@@ -217,6 +229,7 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     } else fail("이 브라우저에서는 재생할 수 없습니다. 크롬·엣지 최신판으로 열어 주세요.");
     $("info").textContent = v.name + " · " + mmss(v.sec) + (v.sub.length ? "" : " · 자막 없음");
     try { history.replaceState(null, "", "#" + v.key); } catch (e) {}
+    fit();
   }
 
   function showCap() {
