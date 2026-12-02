@@ -51,8 +51,16 @@ button { cursor: pointer; }
 h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
 .lesson { color: var(--mute); font-size: 14.5px; }
 
-/* 방안 고르기: 큰 버튼 두 개 */
-.picks { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 14px 0 12px; width: 100%; }
+/* 차시 고르기(위) → 방안 고르기(아래) 두 단계 (2026-12-02). 차시가 하나뿐이면 차시 줄은 숨김 */
+.tabs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 12px 0 0; }
+.tab { min-height: 40px; padding: 7px 28px; border-radius: 999px; font: 600 15px/1.4 var(--sans); color: var(--ink);
+       border: 1px solid #E1E4E8; background: linear-gradient(180deg, #FFFFFF 0%, #F3F4F6 100%); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 4px rgba(14,17,22,.07); }
+.tab:hover { background: linear-gradient(180deg, #FFFFFF, #ECEEF1); }
+.tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.tab.on { color: #fff; border-color: var(--ink); background: var(--ink); box-shadow: none; }
+
+/* 방안 고르기: 큰 버튼 */
+.picks { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 12px 0 12px; width: 100%; }
 .pick { flex: 1 1 320px; max-width: 620px; text-align: center; padding: 10px 22px 11px; border-radius: 14px; color: var(--ink);
         border: 1px solid #E1E4E8; background: linear-gradient(180deg, #FFFFFF 0%, #F3F4F6 100%);
         box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 4px rgba(14,17,22,.07), 0 5px 10px -7px rgba(14,17,22,.12);
@@ -101,6 +109,7 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
   <h1 id="title"></h1>
   <div class="lesson" id="lesson"></div>
 
+  <div class="tabs" id="tabs" role="group" aria-label="차시 고르기"></div>
   <div class="picks" id="picks" role="group" aria-label="볼 방안 고르기"></div>
 
   <div class="stage">
@@ -159,8 +168,8 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
   else { var saved = null; try { saved = sessionStorage.getItem(STORE); } catch (e) {} if (saved) run(saved, true); }
 
   /* ---------- 재생 화면 (이 PC용 template.html 과 같은 동작, 영상만 잠긴 조각으로 받음) ---------- */
-  var video = $("video"), cap = $("cap"), picks = $("picks");
-  var cur = null, capOn = true, hls = null, KEYURL = {};
+  var video = $("video"), cap = $("cap"), picks = $("picks"), tabsEl = $("tabs");
+  var cur = null, curTab = null, tabs = [], capOn = true, hls = null, KEYURL = {};
 
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + "분 " + (s % 60) + "초"; }
   function fail(text) { $("wait").hidden = true; $("err").textContent = text; }
@@ -171,24 +180,48 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
       var bytes = new Uint8Array(v.hkey.match(/../g).map(function (h) { return parseInt(h, 16); }));
       KEYURL[v.key] = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     }
-    var base = new URL(v.key + "/", location.href).href;
+    var base = new URL((v.base || "") + v.key + "/", location.href).href;   // base = 조각이 다른 저장소(같은 계정의 옆 사이트)에 있을 때 그쪽 주소
     var text = v.m3u8.replace('URI="KEY"', 'URI="' + KEYURL[v.key] + '"').replace(/^(s\d+\.ts)$/gm, base + "$1");
     return URL.createObjectURL(new Blob([text], { type: "application/vnd.apple.mpegurl" }));
   }
 
   function start() {
     $("course").textContent = D.course; $("title").textContent = D.title; $("lesson").textContent = D.lesson;
-    D.videos.forEach(function (v, i) {
+    // 차시 이름(videos.json 의 tab)을 나온 순서대로 모음
+    D.videos.forEach(function (v) { var t = v.tab || ""; if (tabs.indexOf(t) < 0) tabs.push(t); });
+    var first = 0, want = (location.hash || "").slice(1);
+    D.videos.forEach(function (v, i) { if (v.key === want) first = i; });
+    choose(first, false);
+  }
+
+  function drawTabs() {
+    tabsEl.innerHTML = "";
+    tabsEl.hidden = tabs.length < 2;
+    if (tabs.length < 2) return;
+    tabs.forEach(function (t) {
       var b = document.createElement("button");
-      b.type = "button"; b.className = "pick"; b.dataset.i = i;
+      b.type = "button"; b.className = "tab" + (t === curTab ? " on" : ""); b.textContent = t; b.setAttribute("aria-pressed", t === curTab);
+      b.onclick = function () { if (t !== curTab) openTab(t); };
+      tabsEl.appendChild(b);
+    });
+  }
+  function drawPicks() {   // 고른 차시의 영상만 버튼으로
+    picks.innerHTML = "";
+    D.videos.forEach(function (v, i) {
+      if ((v.tab || "") !== curTab) return;
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "pick" + (i === cur ? " on" : ""); b.setAttribute("aria-pressed", i === cur);
       b.innerHTML = "<b></b><span class='tag'></span><span class='desc'></span>";
       b.children[0].textContent = v.name; b.children[1].textContent = v.tag; b.children[2].textContent = v.desc;
       b.onclick = function () { if (i !== cur) choose(i, true); };
       picks.appendChild(b);
     });
-    var first = 0, want = (location.hash || "").slice(1);
-    D.videos.forEach(function (v, i) { if (v.key === want) first = i; });
-    choose(first, false);
+  }
+  // 차시를 바꾸면 그 차시에서 지금과 같은 이름(예: 방안 2)의 영상을, 없으면 첫 영상을 엶
+  function openTab(t) {
+    var name = cur === null ? "" : D.videos[cur].name, first = -1, same = -1;
+    D.videos.forEach(function (v, i) { if ((v.tab || "") !== t) return; if (first < 0) first = i; if (same < 0 && v.name === name) same = i; });
+    choose(same >= 0 ? same : first, true);
   }
 
   // 영상 크기: 버튼 수·줄 수가 달라져도 제목~자막 버튼이 한 화면에 들어오게 맞춤
@@ -206,9 +239,9 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     var v = D.videos[i], same = cur !== null && !!v.group && D.videos[cur].group === v.group;
     var at = same ? video.currentTime : 0, was = cur !== null && !video.paused;
     if (at >= v.sec - 1) at = 0;
-    cur = i; $("err").textContent = ""; cap.textContent = "";
+    cur = i; curTab = v.tab || ""; $("err").textContent = ""; cap.textContent = "";
     $("lesson").textContent = v.lesson || D.lesson;
-    Array.prototype.forEach.call(picks.children, function (b, k) { b.classList.toggle("on", k === i); b.setAttribute("aria-pressed", k === i); });
+    drawTabs(); drawPicks();
     if (hls) { hls.destroy(); hls = null; }
     video.removeAttribute("src");
     $("wait").hidden = false;
@@ -227,7 +260,7 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
         if (play && was) video.play().catch(function () {});
       });
     } else fail("이 브라우저에서는 재생할 수 없습니다. 크롬·엣지 최신판으로 열어 주세요.");
-    $("info").textContent = v.name + " · " + mmss(v.sec) + (v.sub.length ? "" : " · 자막 없음");
+    $("info").textContent = (v.tab ? v.tab + " " : "") + v.name + " · " + mmss(v.sec) + (v.sub.length ? "" : " · 자막 없음");
     try { history.replaceState(null, "", "#" + v.key); } catch (e) {}
     fit();
   }
