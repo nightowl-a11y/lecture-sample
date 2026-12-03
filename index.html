@@ -81,6 +81,17 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
 .cap { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); width: max-content; max-width: 90%; text-align: center; pointer-events: none;
        font: 600 clamp(11px, 2.1vw, 26px)/1.4 var(--sans); color: #fff; text-wrap: balance; background: rgba(0,0,0,.62); padding: 4px 14px; border-radius: 4px; }
 .cap:empty { display: none; }
+
+/* 파트 바로 가기 (오프닝 · 핵심 강의 · 사례 연결 · 마무리하기) — 영상에 parts 가 있을 때만 (2026-12-03) */
+.parts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.parts:empty { display: none; }
+.part { min-height: 36px; padding: 6px 16px; border-radius: 999px; font: 600 13.5px/1.4 var(--sans); color: var(--ink);
+        border: 1px solid #E1E4E8; background: linear-gradient(180deg, #FFFFFF 0%, #F3F4F6 100%); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 4px rgba(14,17,22,.07); }
+.part small { margin-left: 8px; font-weight: 400; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.part:hover { background: linear-gradient(180deg, #FFFFFF, #ECEEF1); }
+.part:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.part.on { color: var(--blue-ink); border-color: var(--blue); background: var(--blue-soft); box-shadow: none; }
+.part.on small { color: var(--blue-ink); }
 .wait { position: absolute; inset: 0; display: grid; place-items: center; color: #C9CDD3; font-size: 15px; pointer-events: none; }
 
 .under { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--mute); font-size: 14px; }
@@ -117,6 +128,8 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     <div class="cap" id="cap" aria-live="off"></div>
     <div class="wait" id="wait" hidden>영상을 불러오는 중…</div>
   </div>
+
+  <div class="parts" id="parts" role="group" aria-label="파트 바로 가기"></div>
 
   <div class="under">
     <button class="toggle" id="capbtn" type="button" aria-pressed="true">영어 자막 켜짐</button>
@@ -168,8 +181,8 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
   else { var saved = null; try { saved = sessionStorage.getItem(STORE); } catch (e) {} if (saved) run(saved, true); }
 
   /* ---------- 재생 화면 (이 PC용 template.html 과 같은 동작, 영상만 잠긴 조각으로 받음) ---------- */
-  var video = $("video"), cap = $("cap"), picks = $("picks"), tabsEl = $("tabs");
-  var cur = null, curTab = null, tabs = [], capOn = true, hls = null, KEYURL = {};
+  var video = $("video"), cap = $("cap"), picks = $("picks"), tabsEl = $("tabs"), partsEl = $("parts");
+  var cur = null, curTab = null, curPart = -1, tabs = [], capOn = true, hls = null, KEYURL = {};
 
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + "분 " + (s % 60) + "초"; }
   function fail(text) { $("wait").hidden = true; $("err").textContent = text; }
@@ -234,10 +247,39 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
   window.addEventListener("resize", fit);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 
-  // 영상을 바꾸면 보던 자리에서 이어서 봄 — 길이가 같은 영상끼리만(videos.json 의 group 이 같을 때), 아니면 처음부터
+  /* ---- 파트 바로 가기: 영상의 parts = [[이름, 시작초, 길이초], …] ---- */
+  function clock(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function drawParts() {
+    partsEl.innerHTML = ""; curPart = -1;
+    (D.videos[cur].parts || []).forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "part"; b.innerHTML = "<span></span><small></small>";
+      b.children[0].textContent = p[0]; b.children[1].textContent = clock(p[1]);
+      b.onclick = function () { video.currentTime = p[1] + 0.05; video.play().catch(function () {}); markPart(); };
+      partsEl.appendChild(b);
+    });
+  }
+  function markPart() {   // 지금 보는 파트에 표시
+    var ps = D.videos[cur].parts || [], t = video.currentTime, k = -1;
+    for (var j = 0; j < ps.length; j++) if (t >= ps[j][1] - 0.01) k = j;
+    if (k === curPart) return;
+    curPart = k;
+    Array.prototype.forEach.call(partsEl.children, function (b, j) { b.classList.toggle("on", j === k); b.setAttribute("aria-pressed", j === k); });
+  }
+  // 같은 차시의 다른 방안으로 바꿀 때 같은 파트의 같은 자리로 (파트 길이가 방안마다 조금 다름). 파트 정보가 없으면 같은 시각
+  function mapTime(a, b, t) {
+    var pa = a.parts || [], pb = b.parts || [];
+    for (var k = pa.length - 1; k >= 0; k--) if (t >= pa[k][1]) {
+      for (var j = 0; j < pb.length; j++) if (pb[j][0] === pa[k][0]) return pb[j][1] + Math.min(t - pa[k][1], Math.max(0, pb[j][2] - 1));
+      break;
+    }
+    return t;
+  }
+
+  // 영상을 바꾸면 보던 자리에서 이어서 봄 — 같은 차시의 같은 구성끼리만(videos.json 의 group 이 같을 때), 아니면 처음부터
   function choose(i, play) {
     var v = D.videos[i], same = cur !== null && !!v.group && D.videos[cur].group === v.group;
-    var at = same ? video.currentTime : 0, was = cur !== null && !video.paused;
+    var at = same ? mapTime(D.videos[cur], v, video.currentTime) : 0, was = cur !== null && !video.paused;
     if (at >= v.sec - 1) at = 0;
     cur = i; curTab = v.tab || ""; $("err").textContent = ""; cap.textContent = "";
     $("lesson").textContent = v.lesson || D.lesson;
@@ -262,11 +304,13 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     } else fail("이 브라우저에서는 재생할 수 없습니다. 크롬·엣지 최신판으로 열어 주세요.");
     $("info").textContent = (v.tab ? v.tab + " " : "") + v.name + " · " + mmss(v.sec) + (v.sub.length ? "" : " · 자막 없음");
     try { history.replaceState(null, "", "#" + v.key); } catch (e) {}
+    drawParts();
     fit();
   }
 
   function showCap() {
     if (cur === null) return;
+    markPart();
     var t = video.currentTime, subs = D.videos[cur].sub, text = "";
     if (capOn) for (var k = 0; k < subs.length; k++) { if (t >= subs[k][0] && t < subs[k][1]) { text = subs[k][2].replace(/\s*\n\s*/g, " "); break; } }   // 줄바꿈은 화면 폭에 맡김(좁은 화면에서 네 줄이 되지 않게)
     if (cap.textContent !== text) cap.textContent = text;
