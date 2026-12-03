@@ -171,7 +171,8 @@ h1 { margin: 2px 0 0; font: 400 28px/1.25 var(--serif); }
     });
   }
   function unlock(code) {
-    return Promise.all([keyFor(code), fetch("files/data.bin").then(function (r) { if (!r.ok) throw new Error("fetch"); return r.arrayBuffer(); })]).then(function (a) {
+    // cache: "no-store" — 자료 파일은 항상 새로 받음. 빼면 브라우저가 옛 자료를 10분까지 다시 써서, 올린 직후 새로고침해도 바뀐 것이 안 보임(12/3 방안 1 내려받기 버튼이 안 나타난 일)
+    return Promise.all([keyFor(code), fetch("files/data.bin", { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("fetch"); return r.arrayBuffer(); })]).then(function (a) {
       var buf = new Uint8Array(a[1]);
       return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, a[0], buf.slice(12)).then(function (plain) {
         D = JSON.parse(new TextDecoder().decode(plain));
